@@ -1,0 +1,1766 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>백운중 일차함수 통신 해독 작전</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        body { 
+            font-family: 'Pretendard', -apple-system, sans-serif; 
+            background-color: #f3f4f6; 
+            text-align: center; padding: 0; margin: 0;
+            overflow: hidden;
+        }
+        
+        /* === 1. 철제 금고문 === */
+        #vault-container {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 9000; display: flex; pointer-events: none;
+        }
+        .door {
+            width: 50%; height: 100%;
+            background: linear-gradient(to right, #93c5fd, #60a5fa);
+            border: 10px solid #dbeafe;
+            box-sizing: border-box; position: relative;
+            transition: transform 1.8s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.5);
+        }
+        .door::before {
+            content: ''; position: absolute; top: 20px; bottom: 20px;
+            width: 20px; border-left: 6px dotted #0f172a; opacity: 0.5;
+        }
+        .door.left { transform: translateX(0); border-right: 5px solid #000; }
+        .door.left::before { left: 20px; }
+        .door.right { transform: translateX(0); border-left: 5px solid #000; }
+        .door.right::before { right: 20px; }
+        .door.left.open { transform: translateX(-100%); }
+        .door.right.open { transform: translateX(100%); }
+
+        /* === 2. 중앙 다이얼 (시작 버튼) === */
+        #front-controls {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 9500;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 18px;
+            pointer-events: none;
+        }
+        #front-controls.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.4s ease, visibility 0s linear 0.4s;
+        }
+        #front-controls.hidden #center-dial,
+        #front-controls.hidden #front-edit-btn {
+            pointer-events: none !important;
+        }
+        #center-dial {
+            position: relative;
+            width: 200px; height: 200px;
+            background: radial-gradient(circle at 30% 30%, #fff7cc 0%, #facc15 45%, #dc2626 100%);
+            border: 12px solid #dbeafe;
+            border-radius: 50%; z-index: 9500;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; pointer-events: auto;
+            box-shadow: 0 0 25px rgba(250,204,21,0.9), 0 0 50px rgba(220,38,38,0.7), inset 0 5px 15px rgba(255,255,255,0.8);
+            transition: transform 1.5s ease-in-out, opacity 1s;
+        }
+        #center-dial:hover { filter: brightness(1.15); }
+        .dial-text { font-size: 1.5rem; font-weight: 900; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.5); margin-bottom: 5px; }
+        .dial-sub { font-size: 1rem; color: #ffffff; font-weight: bold; text-shadow:0 0 10px rgba(255,255,255,0.9); }
+        #center-dial.unlocking { transform: rotate(720deg) scale(0.3); opacity: 0; pointer-events: none; }
+        #front-edit-btn {
+            pointer-events: auto;
+            padding: 12px 22px;
+            border: none;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #fef3c7, #fde68a);
+            color: #92400e;
+            font-size: 17px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 8px 18px rgba(146, 64, 14, 0.25);
+            border: 3px solid rgba(251, 191, 36, 0.75);
+        }
+        #front-edit-btn:hover { filter: brightness(1.05); transform: translateY(-1px); }
+
+        /* === 3. 게임 화면 === */
+        #game-section { position: absolute; top:0; left:0; width:100%; height:100%; overflow-y: auto; padding: 20px; box-sizing: border-box; display: none; }
+        h1.game-title { color: #1f2937; font-size: 26px; margin-bottom: 20px; font-weight: 800; }
+        .play-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 138px;
+            gap: 10px;
+            width: min(1120px, calc(100vw - 32px));
+            margin: 0 auto;
+            align-items: stretch;
+        }
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px;
+            width: 100%;
+            margin: 0;
+        }
+        @media (min-width: 768px) { .grid-container { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+        .card { aspect-ratio: 1 / 1; perspective: 1000px; cursor: pointer; }
+        .card-inner { width: 100%; height: 100%; transition: transform 0.6s; transform-style: preserve-3d; position: relative; }
+        .card.flipped .card-inner { transform: rotateY(180deg); }
+        .card-face {
+            width: 100%; height: 100%; position: absolute; backface-visibility: hidden;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            font-weight: bold; padding: 8px; box-sizing: border-box; word-break: keep-all; text-align: center; line-height: 1.3;
+        }
+        .card-front { color: #1f2937; font-size: 20px; }
+        .card-front.question-front { background-color: #dbeafe; border: 2px solid #93c5fd; }
+        .card-front.answer-front { background-color: #fef9c3; border: 2px solid #facc15; }
+        .card-back { background-color: #ffffff; color: #1f2937; transform: rotateY(180deg); font-size: 24px; line-height: 1.4; white-space: pre-line; border: 3px solid #93c5fd; box-shadow: 0 0 12px rgba(147,197,253,0.45); }
+        .card.matched .card-back { background-color: #10b981 !important; color: white !important; border-color: #10b981 !important; }
+
+        /* === 4. CSS로 직접 그린 보물창고 배경 === */
+        #treasure-room {
+            display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: 
+                radial-gradient(ellipse at center, #fde047 0%, #ca8a04 40%, #78350f 80%, #451a03 100%);
+            z-index: 8000; flex-direction: column; align-items: center; justify-content: center;
+            overflow: hidden;
+        }
+        /* 보물 아이콘들 (CSS로 흩뿌리기) */
+        .treasure-bg-item {
+            position: absolute; font-size: 3rem; opacity: 0.7;
+            animation: sparkle 3s ease-in-out infinite alternate;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.6);
+            pointer-events: none;
+        }
+        @keyframes sparkle { 
+            from { transform: scale(1) rotate(-5deg); opacity: 0.6; }
+            to { transform: scale(1.2) rotate(5deg); opacity: 1; }
+        }
+        /* 8개 보물 위치 지정 */
+        .t1 { top: 8%; left: 8%; animation-delay: 0s; }
+        .t2 { top: 12%; right: 10%; animation-delay: 0.5s; }
+        .t3 { bottom: 15%; left: 12%; animation-delay: 1s; }
+        .t4 { bottom: 10%; right: 8%; animation-delay: 1.5s; }
+        .t5 { top: 45%; left: 5%; animation-delay: 0.3s; }
+        .t6 { top: 50%; right: 5%; animation-delay: 0.8s; }
+        .t7 { top: 25%; left: 30%; animation-delay: 1.2s; font-size: 2.5rem; }
+        .t8 { bottom: 25%; right: 28%; animation-delay: 1.7s; font-size: 2.5rem; }
+
+        .treasure-content { 
+            position: relative; z-index: 5;
+            display: flex; flex-direction: column; align-items: center;
+            background: rgba(0,0,0,0.4); padding: 30px 50px; border-radius: 20px;
+            backdrop-filter: blur(3px); border: 3px solid rgba(255, 215, 0, 0.6);
+        }
+        .treasure-icon { font-size: 5rem; margin-bottom: 0px; animation: bounce 2s infinite; text-shadow: 0 0 30px gold; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+        .victory-title { font-size: 3rem; color: #fff; margin: 10px 0; text-shadow: 0 0 20px #fbbf24, 0 0 40px #f59e0b; font-weight: 900; }
+        
+        /* 원판 룰렛 기계 */
+        .retro-arcade {
+            background-color: rgba(17, 24, 39, 0.95); border: 6px solid #fbbf24; padding: 20px 30px 26px;
+            margin: 20px 0; border-radius: 18px; box-shadow: 0 0 40px rgba(251, 191, 36, 0.8);
+            min-width: 470px; text-align: center;
+        }
+        .retro-subtitle { color: #f8fafc; font-size: 1.2rem; margin-bottom: 15px; font-weight: bold; }
+        .wheel-wrap { position: relative; width: 360px; height: 360px; margin: 10px auto 18px; }
+        .wheel-pointer {
+            position: absolute; top: -10px; left: 50%; transform: translateX(-50%); z-index: 4;
+            width: 0; height: 0; border-left: 18px solid transparent; border-right: 18px solid transparent; border-top: 34px solid #ef4444;
+            filter: drop-shadow(0 4px 4px rgba(0,0,0,0.45));
+        }
+        #roulette-wheel {
+            position: absolute; inset: 0; border-radius: 50%; border: 9px solid #fde68a;
+            background: conic-gradient(
+                #fef3c7 0deg 60deg,
+                #fde68a 60deg 120deg,
+                #fef3c7 120deg 180deg,
+                #fde68a 180deg 240deg,
+                #bfdbfe 240deg 300deg,
+                #bbf7d0 300deg 360deg
+            );
+            box-shadow: 0 0 22px rgba(251, 191, 36, 0.75), inset 0 0 18px rgba(0,0,0,0.28);
+            transition: transform 5s cubic-bezier(0.12, 0.75, 0.18, 1);
+        }
+        #roulette-wheel::after {
+            content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 56px; height: 56px; border-radius: 50%; background: #111827; border: 6px solid #fbbf24;
+            box-shadow: 0 0 12px rgba(0,0,0,0.5);
+        }
+        .wheel-label {
+            position: absolute; top: 50%; left: 50%; width: 110px; margin-left: -55px; margin-top: -18px;
+            font-size: 21px; font-weight: 900; color: #111827; text-align: center; line-height: 1.1;
+            text-shadow: 0 1px 0 rgba(255,255,255,0.75); z-index: 2; pointer-events: none;
+        }
+        .wheel-label.s0 { transform: rotate(30deg) translateY(-132px) rotate(-30deg); }
+        .wheel-label.s1 { transform: rotate(90deg) translateY(-132px) rotate(-90deg); }
+        .wheel-label.s2 { transform: rotate(150deg) translateY(-132px) rotate(-150deg); }
+        .wheel-label.s3 { transform: rotate(210deg) translateY(-132px) rotate(-210deg); }
+        .wheel-label.s4 { transform: rotate(270deg) translateY(-132px) rotate(-270deg); }
+        .wheel-label.s5 { transform: rotate(330deg) translateY(-132px) rotate(-330deg); font-size: 17px; }
+        .roulette-display { font-size: 2.4rem; color: #39ff14; font-weight: 900; text-shadow: 0 0 20px #39ff14; margin: 8px 0 0; min-height: 58px; }
+        .blink { animation: blinker 0.3s linear infinite; color: #fbbf24; text-shadow: 0 0 20px #fbbf24; }
+        @keyframes blinker { 50% { opacity: 0.3; } }
+
+
+        @media (max-width: 600px) {
+            .retro-arcade { min-width: 300px; padding: 16px 14px 22px; }
+            .wheel-wrap { width: 300px; height: 300px; }
+            .wheel-label { width: 96px; margin-left: -48px; font-size: 17px; }
+            .wheel-label.s0 { transform: rotate(30deg) translateY(-110px) rotate(-30deg); }
+            .wheel-label.s1 { transform: rotate(90deg) translateY(-110px) rotate(-90deg); }
+            .wheel-label.s2 { transform: rotate(150deg) translateY(-110px) rotate(-150deg); }
+            .wheel-label.s3 { transform: rotate(210deg) translateY(-110px) rotate(-210deg); }
+            .wheel-label.s4 { transform: rotate(270deg) translateY(-110px) rotate(-270deg); }
+            .wheel-label.s5 { transform: rotate(330deg) translateY(-110px) rotate(-330deg); font-size: 14px; }
+        }
+
+        /* 버튼 */
+        .btn-group { margin-top: 30px; display: flex; justify-content: center; gap: 15px; flex-wrap: wrap; padding-bottom: 50px; }
+        button.action-btn { padding: 12px 24px; font-size: 16px; font-weight: bold; color: white; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: 0.2s; }
+        .btn-primary { background-color: #4f46e5; }
+        .btn-secondary { background-color: #f59e0b; }
+
+
+
+        /* === 5. 모둠 점수판 === */
+        .score-panel {
+            width: 138px;
+            min-width: 138px;
+            max-width: 138px;
+            box-sizing: border-box;
+            background: rgba(255,255,255,0.96);
+            border: 3px solid #1f2937;
+            border-radius: 16px;
+            padding: 8px 6px;
+            box-shadow: 0 6px 14px rgba(0,0,0,0.16);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-self: stretch;
+            overflow: hidden;
+        }
+        .score-title {
+            font-weight: 900;
+            color: #111827;
+            font-size: 13px;
+            margin-bottom: 5px;
+            line-height: 1.1;
+        }
+        .team-score-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            flex: 1;
+            justify-content: space-evenly;
+        }
+        .team-score-card {
+            background: linear-gradient(180deg, #fef3c7, #fde68a);
+            border: 2px solid #f59e0b;
+            border-radius: 10px;
+            padding: 5px 4px;
+            color: #78350f;
+            font-weight: 900;
+            font-size: 12px;
+            box-sizing: border-box;
+        }
+        .team-score-value {
+            font-size: 16px;
+            margin: 0 0 3px;
+            color: #111827;
+        }
+        .score-mini-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 6px;
+        }
+        .score-btn {
+            border: none;
+            border-radius: 9px;
+            padding: 8px 10px;
+            font-weight: 900;
+            cursor: pointer;
+            color: white;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.22);
+            font-size: 15px;
+            min-width: 44px;
+        }
+        .score-plus { background: #16a34a; }
+        .score-minus { background: #64748b; }
+        .score-reset {
+            margin-top: 5px;
+            background: #ef4444;
+            color: #ffffff;
+            border: none;
+            border-radius: 999px;
+            padding: 6px 6px;
+            font-weight: 900;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        #partner-team-display {
+            min-height: 28px;
+            font-size: 1.35rem;
+            color: #fef3c7;
+            font-weight: 900;
+            text-shadow: 0 0 14px rgba(251, 191, 36, 0.85);
+            margin-top: 8px;
+        }
+        .partner-pick-btn {
+            margin-top: 8px;
+            background: #7c3aed;
+            color: white;
+            border: none;
+            border-radius: 999px;
+            padding: 9px 16px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.28);
+        }
+        @media (max-width: 768px) {
+            .play-layout {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                width: 96vw;
+            }
+            .grid-container {
+                width: 100%;
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+            .score-panel {
+                width: min(520px, 94vw);
+                min-width: 0;
+                max-width: none;
+                align-self: center;
+            }
+            .team-score-grid {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+            }
+        }
+
+
+        .result-check-wrap {
+            display: none;
+            margin: 18px auto 0;
+            padding-bottom: 20px;
+        }
+        .result-check-btn {
+            background: linear-gradient(135deg, #dc2626, #f59e0b, #facc15);
+            color: white;
+            border: 4px solid #fff7ed;
+            border-radius: 999px;
+            padding: 18px 42px;
+            font-size: 26px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 0 24px rgba(245, 158, 11, 0.75), 0 8px 18px rgba(0,0,0,0.25);
+            text-shadow: 0 2px 4px rgba(0,0,0,0.45);
+            animation: pulseResult 1s infinite alternate;
+        }
+        @keyframes pulseResult {
+            from { transform: scale(1); filter: brightness(1); }
+            to { transform: scale(1.04); filter: brightness(1.12); }
+        }
+        .winner-banner {
+            background: linear-gradient(135deg, #fef3c7, #facc15);
+            color: #78350f;
+            border: 4px solid #fff7ed;
+            border-radius: 18px;
+            padding: 12px 18px;
+            margin: 8px 0 14px;
+            font-size: 1.7rem;
+            font-weight: 900;
+            box-shadow: 0 0 22px rgba(251, 191, 36, 0.65);
+        }
+        .ladder-box {
+            display: none;
+            margin-top: 14px;
+            background: rgba(255,255,255,0.12);
+            border: 3px solid rgba(255,255,255,0.45);
+            border-radius: 16px;
+            padding: 14px;
+        }
+        .ladder-title {
+            color: #fef3c7;
+            font-size: 1.15rem;
+            font-weight: 900;
+            margin-bottom: 10px;
+        }
+        .ladder-top-buttons {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .ladder-choice-btn {
+            border: none;
+            border-radius: 12px;
+            padding: 12px 0;
+            background: #facc15;
+            color: #78350f;
+            font-size: 20px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.28);
+        }
+        .ladder-choice-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        .ladder-choice-btn.picked {
+            background: #22c55e;
+            color: white;
+        }
+        .ladder-cover {
+            height: 190px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: repeating-linear-gradient(45deg, #111827, #111827 12px, #1f2937 12px, #1f2937 24px);
+            color: #fef3c7;
+            border: 3px dashed #facc15;
+            border-radius: 14px;
+            font-size: 1.25rem;
+            font-weight: 900;
+            margin-bottom: 10px;
+        }
+        .ladder-area {
+            display: none;
+            height: 190px;
+            position: relative;
+            background: #fff7ed;
+            border: 3px solid #f59e0b;
+            border-radius: 14px;
+            margin-bottom: 10px;
+            overflow: hidden;
+        }
+        .ladder-line {
+            position: absolute;
+            top: 12px;
+            bottom: 12px;
+            width: 5px;
+            background: #1f2937;
+            border-radius: 999px;
+        }
+        .ladder-bridge {
+            position: absolute;
+            height: 5px;
+            background: #1f2937;
+            border-radius: 999px;
+        }
+        .ladder-token {
+            position: absolute;
+            top: 2px;
+            width: 30px;
+            height: 30px;
+            transform: translateX(-50%);
+            border-radius: 50%;
+            background: #ef4444;
+            color: white;
+            font-weight: 900;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 10px rgba(239,68,68,0.8);
+            z-index: 3;
+        }
+        .ladder-bottom {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+        }
+        .ladder-result-cell {
+            background: #111827;
+            color: white;
+            border-radius: 12px;
+            padding: 10px 0;
+            font-weight: 900;
+            font-size: 15px;
+        }
+        .ladder-final {
+            min-height: 30px;
+            margin-top: 10px;
+            color: #39ff14;
+            text-shadow: 0 0 16px #39ff14;
+            font-size: 1.35rem;
+            font-weight: 900;
+        }
+
+
+        .ladder-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 12000;
+            background: rgba(0,0,0,0.72);
+            align-items: center;
+            justify-content: center;
+        }
+        .ladder-modal {
+            width: min(900px, 94vw);
+            background: #111827;
+            border: 6px solid #facc15;
+            border-radius: 24px;
+            padding: 22px;
+            box-shadow: 0 0 50px rgba(250, 204, 21, 0.9);
+            color: white;
+            text-align: center;
+        }
+        .ladder-modal-title {
+            font-size: 2rem;
+            font-weight: 900;
+            color: #fef3c7;
+            margin-bottom: 12px;
+            text-shadow: 0 0 18px rgba(250,204,21,0.8);
+        }
+        .ladder-close-btn {
+            float: right;
+            background: #ef4444;
+            color: white;
+            border: none;
+            border-radius: 999px;
+            padding: 8px 14px;
+            font-weight: 900;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .ladder-modal .ladder-top-buttons {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin: 12px 0 10px;
+        }
+        .ladder-modal .ladder-choice-btn {
+            border: none;
+            border-radius: 14px;
+            padding: 16px 0;
+            background: #facc15;
+            color: #78350f;
+            font-size: 28px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+        }
+        .ladder-modal .ladder-choice-btn.picked {
+            background: #22c55e;
+            color: white;
+        }
+        .big-ladder-area {
+            position: relative;
+            height: 430px;
+            background: #fff7ed;
+            border: 4px solid #f59e0b;
+            border-radius: 18px;
+            overflow: hidden;
+            margin: 10px auto;
+        }
+        .big-ladder-svg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .big-ladder-line {
+            stroke: #111827;
+            stroke-width: 4;
+            stroke-linecap: round;
+        }
+        .big-ladder-path-highlight {
+            fill: none;
+            stroke: #ef4444;
+            stroke-width: 6;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            stroke-dasharray: 9999;
+            stroke-dashoffset: 9999;
+            filter: drop-shadow(0 0 8px rgba(239,68,68,0.7));
+            transition: stroke-dashoffset 3.2s ease-in-out;
+        }
+        .big-ladder-cover {
+            position: absolute;
+            inset: 0;
+            z-index: 6;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: repeating-linear-gradient(45deg, #111827, #111827 16px, #1f2937 16px, #1f2937 32px);
+            color: #fef3c7;
+            font-size: 2rem;
+            font-weight: 900;
+            text-shadow: 0 0 18px rgba(250,204,21,0.9);
+        }
+        .ladder-runner {
+            position: absolute;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background: #ef4444;
+            color: white;
+            font-weight: 900;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            transform: translate(-50%, -50%);
+            z-index: 4;
+            box-shadow: 0 0 18px rgba(239,68,68,0.9);
+            font-size: 22px;
+        }
+        .ladder-bottom-big {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin-top: 10px;
+        }
+        .ladder-result-cell.big {
+            background: #1f2937;
+            color: white;
+            border: 3px solid #facc15;
+            border-radius: 14px;
+            padding: 14px 0;
+            font-weight: 900;
+            font-size: 22px;
+        }
+        .ladder-final-big {
+            min-height: 44px;
+            margin-top: 12px;
+            color: #39ff14;
+            text-shadow: 0 0 18px #39ff14;
+            font-size: 1.7rem;
+            font-weight: 900;
+        }
+
+        /* 수정 화면 */
+        #edit-section { display: none; position: absolute; top:0; left:0; width:100%; height:100%; background: #f3f4f6; overflow-y: auto; padding: 20px; z-index: 8500; box-sizing: border-box; }
+        .edit-container { max-width: 600px; margin: 0 auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .edit-row { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
+        .edit-row span { font-weight: bold; width: 40px; }
+        .edit-row input { flex: 1; padding: 10px; font-size: 16px; border: 1px solid #d1d5db; border-radius: 6px; }
+        .math-toolbar {
+            display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+            background: #eef2ff; border: 2px solid #c7d2fe; border-radius: 12px;
+            padding: 12px; margin: 12px 0 18px;
+            position: sticky; top: 0; z-index: 5;
+        }
+        .math-toolbar-title { width: 100%; font-weight: 900; color: #3730a3; margin-bottom: 4px; }
+        .math-symbol-btn {
+            padding: 9px 13px; border: none; border-radius: 10px;
+            background: white; color: #1f2937; font-size: 18px; font-weight: 900;
+            cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.14);
+            border: 1px solid #c7d2fe;
+        }
+        .math-symbol-btn:hover { background: #dbeafe; transform: translateY(-1px); }
+        .math-helper-text { width: 100%; font-size: 17px; color: #6b7280; margin-top: 2px; }
+        .btn-save { background-color: #10b981; width: 100%; margin-top: 15px;}
+        .btn-cancel { background-color: #6b7280; width: 100%; margin-top: 10px;}
+    </style>
+</head>
+<body>
+
+    <div id="vault-container">
+        <div class="door left" id="door-left"></div>
+        <div class="door right" id="door-right"></div>
+    </div>
+
+    <div id="front-controls">
+        <div id="center-dial" onclick="startVaultSequence()">
+            <span class="dial-text" style="font-size:1.25rem; text-align:center; line-height:1.3;">백운중<br>일차함수<br>금고 열기</span>
+            <span class="dial-sub">▶ 게임 시작</span>
+        </div>
+        <button id="front-edit-btn" onclick="openFrontEditMode()">✏️ 암호 바꾸기</button>
+    </div>
+
+    <!-- 💎 보물창고: 코드로 직접 그린 화려한 배경 -->
+    <div id="treasure-room">
+        <!-- 흩뿌려진 보물 아이콘들 -->
+        <div class="treasure-bg-item t1">💎</div>
+        <div class="treasure-bg-item t2">👑</div>
+        <div class="treasure-bg-item t3">💰</div>
+        <div class="treasure-bg-item t4">🏆</div>
+        <div class="treasure-bg-item t5">💍</div>
+        <div class="treasure-bg-item t6">🪙</div>
+        <div class="treasure-bg-item t7">✨</div>
+        <div class="treasure-bg-item t8">⭐</div>
+        
+        <div class="treasure-content">
+            <div class="treasure-icon">💎👑💰</div>
+            <h1 class="victory-title">보물창고 개방 성공!</h1>
+            <div class="winner-banner" id="winner-banner">🏆 우승 조 확인 중...</div>
+            
+            <div class="retro-arcade">
+                <div class="retro-subtitle" id="roulette-msg">🎰 오늘의 사탕 배수 보상은?</div>
+                <div class="wheel-wrap">
+                    <div class="wheel-pointer"></div>
+                    <div id="roulette-wheel">
+                        <span class="wheel-label s0">🍬<br>1배</span>
+                        <span class="wheel-label s1">🍬<br>1배</span>
+                        <span class="wheel-label s2">🍬<br>1배</span>
+                        <span class="wheel-label s3">🍬<br>1배</span>
+                        <span class="wheel-label s4">🍭<br>2배</span>
+                        <span class="wheel-label s5">🤝<br>다른 조도<br>함께</span>
+                    </div>
+                </div>
+                <div class="roulette-display" id="roulette-display">READY</div>
+                <div id="partner-team-display" style="display:none;"></div>
+                <button class="partner-pick-btn" type="button" onclick="openLadderModal(true)">🪜 사다리타기 확인</button>
+                <div class="ladder-box" id="ladder-box">
+                    <div class="ladder-title">숫자 하나를 선택하면 사다리가 공개됩니다!</div>
+                    <div class="ladder-top-buttons" id="ladder-top-buttons">
+                        <button class="ladder-choice-btn" type="button" onclick="revealLadder(1)">1</button>
+                        <button class="ladder-choice-btn" type="button" onclick="revealLadder(2)">2</button>
+                        <button class="ladder-choice-btn" type="button" onclick="revealLadder(3)">3</button>
+                        <button class="ladder-choice-btn" type="button" onclick="revealLadder(4)">4</button>
+                        <button class="ladder-choice-btn" type="button" onclick="revealLadder(5)">5</button>
+                    </div>
+                    <div class="ladder-cover" id="ladder-cover">🔒 사다리 숨김</div>
+                    <div class="ladder-area" id="ladder-area">
+                        <div class="ladder-token" id="ladder-token">★</div>
+                    </div>
+                    <div class="ladder-bottom" id="ladder-bottom"></div>
+                    <div class="ladder-final" id="ladder-final"></div>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin-top:12px;">
+                <button class="action-btn" style="background-color:#4f46e5; font-size:1.2rem; padding:15px 34px;" onclick="restartGameFromTreasure()">🎮 게임 다시 하기</button>
+                <button class="action-btn" style="background-color:#10b981; font-size:1.2rem; padding:15px 34px;" onclick="resetToBeginning()">다시 금고 잠그기</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-section">
+        <h1 class="game-title">📈 일차함수 통신 해독 (조건과 식 매칭)</h1>
+        <div class="play-layout">
+            <div class="grid-container" id="game-board"></div>
+            <div class="score-panel">
+                <div class="score-title">🏆 모둠 점수판</div>
+                <div class="team-score-grid" id="team-score-grid"></div>
+                <button class="score-reset" type="button" onclick="resetTeamScores()">초기화</button>
+            </div>
+        </div>
+        <div class="result-check-wrap" id="result-check-wrap">
+            <button class="result-check-btn" type="button" onclick="showFinalResult()">🏆 결과 확인</button>
+        </div>
+        <div class="btn-group">
+            <button class="action-btn btn-primary" onclick="shuffleAgain()">새 게임 (섞기)</button>
+            <button class="action-btn btn-secondary" onclick="openEditMode()">새로운 암호 설계하기 ✏️</button>
+        </div>
+    </div>
+
+    <div id="edit-section">
+        <div class="edit-container">
+            <h1 class="game-title">일차함수 조건 암호 설계 (12쌍)</h1>
+            <p style="color:#6b7280; font-size:14px; margin-bottom:20px;">기울기, x절편, y절편 중 2가지를 골라 일차함수 식과 짝을 만들어 보세요.</p>
+            <div class="math-toolbar" aria-label="수학 기호 입력 도구">
+                <div class="math-toolbar-title">일차함수 기호 빠른 입력</div>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol('기울기: ')">기울기</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol('x절편: ')">x절편</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol('y절편: ')">y절편</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol('y = ')">y =</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol('x')">x</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol(' + ')">+</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol(' - ')">−</button>
+                <button type="button" class="math-symbol-btn" onclick="insertSymbol('/')">줄바꿈 /</button>
+                <div class="math-helper-text">조건은 2개를 고르세요. 예: 기울기: 1 / y절편: 1 → 카드에서는 두 줄로 표시됩니다.</div>
+            </div>
+            <div id="edit-list"></div>
+            <button class="action-btn btn-save" onclick="saveAndStart()">✅ 암호 저장 & 금고 잠그기</button>
+            <button class="action-btn btn-cancel" onclick="closeEditMode()">취소</button>
+        </div>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        // === 🎵 현실적인 금고 사운드 시스템 ===
+        
+        // 노이즈 버퍼 생성 (기계 소리에 사용)
+        function createNoiseBuffer(duration) {
+            const bufferSize = audioCtx.sampleRate * duration;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const output = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                output[i] = Math.random() * 2 - 1;
+            }
+            return buffer;
+        }
+
+        // 🔐 진짜같은 금고 열리는 소리 (3단 합성)
+        function playVaultOpenSound() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
+            
+            // 1단계: 딸깍! 잠금장치 풀리는 금속 소리
+            const click = audioCtx.createOscillator();
+            const clickGain = audioCtx.createGain();
+            click.connect(clickGain); clickGain.connect(audioCtx.destination);
+            click.type = 'square';
+            click.frequency.setValueAtTime(1200, now);
+            click.frequency.exponentialRampToValueAtTime(400, now + 0.08);
+            clickGain.gain.setValueAtTime(0.3, now);
+            clickGain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+            click.start(now); click.stop(now + 0.1);
+
+            // 2단계: 위이잉~ 기어가 돌아가는 기계 소리 (노이즈+저주파)
+            const noiseSource = audioCtx.createBufferSource();
+            noiseSource.buffer = createNoiseBuffer(1.5);
+            const noiseFilter = audioCtx.createBiquadFilter();
+            noiseFilter.type = 'bandpass';
+            noiseFilter.frequency.setValueAtTime(200, now + 0.2);
+            noiseFilter.frequency.linearRampToValueAtTime(150, now + 1.5);
+            noiseFilter.Q.value = 5;
+            const noiseGain = audioCtx.createGain();
+            noiseSource.connect(noiseFilter); noiseFilter.connect(noiseGain); noiseGain.connect(audioCtx.destination);
+            noiseGain.gain.setValueAtTime(0, now + 0.2);
+            noiseGain.gain.linearRampToValueAtTime(0.4, now + 0.4);
+            noiseGain.gain.linearRampToValueAtTime(0.3, now + 1.3);
+            noiseGain.gain.linearRampToValueAtTime(0, now + 1.6);
+            noiseSource.start(now + 0.2); noiseSource.stop(now + 1.6);
+            
+            // 3단계: 쿠궁~ 묵직한 문이 움직이는 저음 럼블
+            const rumble = audioCtx.createOscillator();
+            const rumbleGain = audioCtx.createGain();
+            rumble.connect(rumbleGain); rumbleGain.connect(audioCtx.destination);
+            rumble.type = 'sine';
+            rumble.frequency.setValueAtTime(50, now + 0.3);
+            rumble.frequency.linearRampToValueAtTime(35, now + 1.8);
+            rumbleGain.gain.setValueAtTime(0, now + 0.3);
+            rumbleGain.gain.linearRampToValueAtTime(0.6, now + 0.6);
+            rumbleGain.gain.linearRampToValueAtTime(0.4, now + 1.5);
+            rumbleGain.gain.linearRampToValueAtTime(0, now + 1.9);
+            rumble.start(now + 0.3); rumble.stop(now + 1.9);
+        }
+
+        // 🔒 금고 닫히는 소리 (쿠궁! 쾅!)
+        function playVaultCloseSound() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const now = audioCtx.currentTime;
+            
+            // 1단계: 묵직하게 움직이는 럼블
+            const rumble = audioCtx.createOscillator();
+            const rumbleGain = audioCtx.createGain();
+            rumble.connect(rumbleGain); rumbleGain.connect(audioCtx.destination);
+            rumble.type = 'sine';
+            rumble.frequency.setValueAtTime(45, now);
+            rumble.frequency.linearRampToValueAtTime(30, now + 1.2);
+            rumbleGain.gain.setValueAtTime(0.5, now);
+            rumbleGain.gain.linearRampToValueAtTime(0.3, now + 1.2);
+            rumbleGain.gain.linearRampToValueAtTime(0, now + 1.4);
+            rumble.start(now); rumble.stop(now + 1.4);
+            
+            // 2단계: 쾅! 닫힐 때 강한 충격음 (1.2초 뒤)
+            const slam = audioCtx.createOscillator();
+            const slamGain = audioCtx.createGain();
+            slam.connect(slamGain); slamGain.connect(audioCtx.destination);
+            slam.type = 'square';
+            slam.frequency.setValueAtTime(80, now + 1.2);
+            slam.frequency.exponentialRampToValueAtTime(20, now + 1.5);
+            slamGain.gain.setValueAtTime(0.9, now + 1.2);
+            slamGain.gain.exponentialRampToValueAtTime(0.01, now + 1.5);
+            slam.start(now + 1.2); slam.stop(now + 1.5);
+            
+            // 3단계: 철컥! 잠금 걸리는 금속 소리
+            const lock = audioCtx.createOscillator();
+            const lockGain = audioCtx.createGain();
+            lock.connect(lockGain); lockGain.connect(audioCtx.destination);
+            lock.type = 'square';
+            lock.frequency.setValueAtTime(800, now + 1.4);
+            lock.frequency.exponentialRampToValueAtTime(300, now + 1.55);
+            lockGain.gain.setValueAtTime(0.3, now + 1.4);
+            lockGain.gain.exponentialRampToValueAtTime(0.01, now + 1.6);
+            lock.start(now + 1.4); lock.stop(now + 1.6);
+        }
+
+        // 기타 효과음
+        function playSound(type) {
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            } catch (e) {
+                return;
+            }
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+            
+            if (type === 'flip') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(300, now); osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                gain.gain.setValueAtTime(0.5, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+            } else if (type === 'match') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, now); osc.frequency.setValueAtTime(659.25, now + 0.1); osc.frequency.setValueAtTime(783.99, now + 0.2);
+                gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.3, now + 0.05); gain.gain.linearRampToValueAtTime(0, now + 0.4);
+                osc.start(now); osc.stop(now + 0.4);
+            } else if (type === 'wrong') {
+                // 힘 있는 '땡!' 실패음: 금속성 기본음 + 낮은 울림
+                const hit = audioCtx.createOscillator();
+                const hitGain = audioCtx.createGain();
+                hit.connect(hitGain); hitGain.connect(audioCtx.destination);
+                hit.type = 'square';
+                hit.frequency.setValueAtTime(360, now);
+                hit.frequency.exponentialRampToValueAtTime(180, now + 0.18);
+                hitGain.gain.setValueAtTime(0.42, now);
+                hitGain.gain.exponentialRampToValueAtTime(0.01, now + 0.38);
+                hit.start(now); hit.stop(now + 0.38);
+
+                const ring = audioCtx.createOscillator();
+                const ringGain = audioCtx.createGain();
+                ring.connect(ringGain); ringGain.connect(audioCtx.destination);
+                ring.type = 'sine';
+                ring.frequency.setValueAtTime(145, now + 0.02);
+                ring.frequency.linearRampToValueAtTime(110, now + 0.5);
+                ringGain.gain.setValueAtTime(0.32, now + 0.02);
+                ringGain.gain.exponentialRampToValueAtTime(0.01, now + 0.55);
+                ring.start(now + 0.02); ring.stop(now + 0.55);
+                return;
+            } else if (type === 'tick') {
+                osc.type = 'square'; osc.frequency.setValueAtTime(800, now);
+                gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                osc.start(now); osc.stop(now + 0.05);
+            } else if (type === 'tada') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(523.25, now); osc.frequency.setValueAtTime(659.25, now + 0.1); osc.frequency.setValueAtTime(783.99, now + 0.2); osc.frequency.setValueAtTime(1046.50, now + 0.3);
+                gain.gain.setValueAtTime(0.2, now); gain.gain.linearRampToValueAtTime(0, now + 0.8);
+                osc.start(now); osc.stop(now + 0.8);
+            }
+        }
+
+        function playVictorySong() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const notes = [
+                { f: 392.00, d: 0.15 }, { f: 523.25, d: 0.15 }, { f: 659.25, d: 0.15 }, { f: 783.99, d: 0.3 }, 
+                { f: 659.25, d: 0.15 }, { f: 783.99, d: 0.3 },
+                { f: 329.63, d: 0.15 }, { f: 440.00, d: 0.15 }, { f: 523.25, d: 0.15 }, { f: 659.25, d: 0.3 }, 
+                { f: 523.25, d: 0.15 }, { f: 659.25, d: 0.3 },
+                { f: 392.00, d: 0.15 }, { f: 493.88, d: 0.15 }, { f: 587.33, d: 0.15 }, { f: 783.99, d: 0.3 }, 
+                { f: 783.99, d: 0.15 }, { f: 880.00, d: 0.15 }, { f: 987.77, d: 0.15 }, { f: 1046.50, d: 0.8 } 
+            ];
+            let time = audioCtx.currentTime;
+            notes.forEach(n => {
+                const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.type = 'square'; osc.frequency.value = n.f;
+                gain.gain.setValueAtTime(0.15, time); gain.gain.exponentialRampToValueAtTime(0.01, time + n.d);
+                osc.start(time); osc.stop(time + n.d); time += n.d;
+            });
+        }
+
+        function shootConfetti() {
+            var end = Date.now() + 4000;
+            (function frame() {
+                confetti({ particleCount: 6, angle: 60, spread: 55, origin: { x: 0 }, zIndex: 9999, colors: ['#ffd700', '#ff8c00', '#ffffff', '#fbbf24'] });
+                confetti({ particleCount: 6, angle: 120, spread: 55, origin: { x: 1 }, zIndex: 9999, colors: ['#ffd700', '#ff8c00', '#ffffff', '#fbbf24'] });
+                if (Date.now() < end) requestAnimationFrame(frame);
+            }());
+        }
+
+
+        let activeInput = null;
+
+        function escapeAttr(value) {
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        document.addEventListener('focusin', (e) => {
+            if (e.target.tagName === 'INPUT') {
+                activeInput = e.target;
+            }
+        });
+
+        function insertSymbol(symbol) {
+            if (!activeInput) {
+                alert('먼저 암호 또는 해독키 입력칸을 눌러 주세요.');
+                return;
+            }
+
+            const start = activeInput.selectionStart ?? activeInput.value.length;
+            const end = activeInput.selectionEnd ?? activeInput.value.length;
+            activeInput.value = activeInput.value.substring(0, start) + symbol + activeInput.value.substring(end);
+            activeInput.focus();
+            activeInput.selectionStart = activeInput.selectionEnd = start + symbol.length;
+        }
+
+        function insertFraction() {
+            if (!activeInput) {
+                alert('먼저 암호 또는 해독키 입력칸을 눌러 주세요.');
+                return;
+            }
+
+            const start = activeInput.selectionStart ?? activeInput.value.length;
+            const end = activeInput.selectionEnd ?? activeInput.value.length;
+            const template = '()/()';
+            activeInput.value = activeInput.value.substring(0, start) + template + activeInput.value.substring(end);
+            activeInput.focus();
+            // 분자 괄호 안으로 커서를 이동시켜 바로 입력할 수 있게 함
+            activeInput.selectionStart = activeInput.selectionEnd = start + 1;
+        }
+
+        function populateEditList() {
+            const editList = document.getElementById('edit-list');
+            editList.innerHTML = '';
+            currentPairs.forEach((pair, i) => {
+                const row = document.createElement('div');
+                row.classList.add('edit-row');
+                let displayA = pair.a.replace(/\n/g, " ");
+                let displayQ = pair.q.replace(/\\n/g, "/").replace(/\n/g, "/");
+                row.innerHTML = `<span>${i + 1}번</span><input type="text" id="edit-q-${i}" value="${escapeAttr(displayQ)}" placeholder="조건 예: 기울기: 1 / y절편: 1"><input type="text" id="edit-a-${i}" value="${escapeAttr(displayA)}" placeholder="식 예: y = x + 1">`;
+                editList.appendChild(row);
+            });
+        }
+
+        function hideFrontControls() {
+            const frontControls = document.getElementById('front-controls');
+            const dial = document.getElementById('center-dial');
+            const frontEditBtn = document.getElementById('front-edit-btn');
+            if (frontControls) frontControls.classList.add('hidden');
+            if (frontEditBtn) frontEditBtn.disabled = true;
+            if (dial) dial.classList.add('unlocking');
+        }
+
+        function showFrontControls() {
+            const frontControls = document.getElementById('front-controls');
+            const dial = document.getElementById('center-dial');
+            const frontEditBtn = document.getElementById('front-edit-btn');
+            if (frontControls) frontControls.classList.remove('hidden');
+            if (frontEditBtn) frontEditBtn.disabled = false;
+            if (dial) {
+                dial.classList.remove('unlocking');
+                dial.style.opacity = '1';
+                dial.style.pointerEvents = 'auto';
+            }
+        }
+
+        // === 금고 애니메이션 ===
+        function startVaultSequence() {
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                playVaultOpenSound();
+            } catch (e) {
+                console.warn('audio skipped', e);
+            }
+
+            renderTeamScores();
+            hideFrontControls();
+
+            setTimeout(() => {
+                document.getElementById('door-left').classList.add('open');
+                document.getElementById('door-right').classList.add('open');
+                document.getElementById('game-section').style.display = 'block';
+                document.getElementById('edit-section').style.display = 'none';
+                document.getElementById('treasure-room').style.display = 'none';
+                initGameCards();
+            }, 500);
+        }
+
+        function closeVaultDoors(callback) {
+            playVaultCloseSound();
+            document.getElementById('door-left').classList.remove('open');
+            document.getElementById('door-right').classList.remove('open');
+            setTimeout(callback, 1800);
+        }
+
+        function openFrontEditMode() {
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                playVaultOpenSound();
+            } catch (e) {
+                console.warn('audio skipped', e);
+            }
+
+            hideFrontControls();
+
+            setTimeout(() => {
+                document.getElementById('door-left').classList.add('open');
+                document.getElementById('door-right').classList.add('open');
+                document.getElementById('game-section').style.display = 'none';
+                document.getElementById('treasure-room').style.display = 'none';
+                document.getElementById('edit-section').style.display = 'block';
+                populateEditList();
+            }, 500);
+        }
+
+        function openVaultDoors(callback) {
+            playVaultOpenSound();
+            document.getElementById('door-left').classList.add('open');
+            document.getElementById('door-right').classList.add('open');
+            setTimeout(callback, 1800);
+        }
+
+        // === 게임 로직 ===
+        let currentPairs = [
+            { q: "기울기: 1\\ny절편: 1", a: "y = x + 1" },
+            { q: "x절편: -1\\ny절편: 1", a: "y = x + 1" },
+            { q: "기울기: 2\\ny절편: -4", a: "y = 2x - 4" },
+            { q: "x절편: 2\\ny절편: -4", a: "y = 2x - 4" },
+            { q: "기울기: -1\\ny절편: 3", a: "y = -x + 3" },
+            { q: "x절편: 3\\ny절편: 3", a: "y = -x + 3" },
+            { q: "기울기: -2\\ny절편: 6", a: "y = -2x + 6" },
+            { q: "x절편: 3\\ny절편: 6", a: "y = -2x + 6" },
+            { q: "기울기: 3\\nx절편: -2", a: "y = 3x + 6" },
+            { q: "기울기: -3\\nx절편: 2", a: "y = -3x + 6" },
+            { q: "기울기: 2\\nx절편: -3", a: "y = 2x + 6" },
+            { q: "기울기: -1\\nx절편: -4", a: "y = -x - 4" }
+        ];
+
+        let cards = []; let firstCard = null; let secondCard = null; let lockBoard = false; let matchCount = 0;
+
+        function initGameCards() {
+            renderTeamScores();
+            const board = document.getElementById('game-board'); board.innerHTML = '';
+            cards = []; matchCount = 0; lockBoard = false; firstCard = null; secondCard = null;
+            const resultWrap = document.getElementById('result-check-wrap');
+            if (resultWrap) resultWrap.style.display = 'none';
+            
+            let idCounter = 0;
+            currentPairs.forEach((pair, index) => {
+                cards.push({ id: idCounter++, type: index, text: pair.q, cardType: 'question' });
+                cards.push({ id: idCounter++, type: index, text: pair.a, cardType: 'answer' });
+            });
+            cards.sort(() => 0.5 - Math.random());
+
+            cards.forEach((card, index) => {
+                const cardElement = document.createElement('div');
+                cardElement.classList.add('card'); cardElement.dataset.type = card.type;
+                const frontClass = card.cardType === 'question' ? 'question-front' : 'answer-front';
+                const frontText = card.cardType === 'question' ? `조건 ${index + 1}` : `일차함수 식 ${index + 1}`;
+                cardElement.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-face card-front ${frontClass}">${frontText}</div>
+                        <div class="card-face card-back">${card.text.replace(/\\n/g,"<br>").replace(/\n/g,"<br>")}</div>
+                    </div>`;
+                cardElement.addEventListener('click', flipCard);
+                board.appendChild(cardElement);
+            });
+        }
+
+        function shuffleAgain() {
+            closeVaultDoors(() => {
+                initGameCards();
+                openVaultDoors(()=>{});
+            });
+        }
+
+        function flipCard() {
+            if (lockBoard) return;
+            if (this === firstCard) return;
+            playSound('flip'); this.classList.add('flipped');
+            if (!firstCard) { firstCard = this; return; }
+            secondCard = this; checkForMatch();
+        }
+
+        function checkForMatch() {
+            let isMatch = firstCard.dataset.type === secondCard.dataset.type;
+            if (isMatch) {
+                setTimeout(() => playSound('match'), 300); disableCards();
+            } else {
+                setTimeout(() => playSound('wrong'), 300); unflipCards();
+            }
+        }
+
+        function disableCards() {
+            firstCard.classList.add('matched'); secondCard.classList.add('matched');
+            firstCard.removeEventListener('click', flipCard); secondCard.removeEventListener('click', flipCard);
+            [firstCard, secondCard, lockBoard] = [null, null, false]; 
+            matchCount++;
+            
+            if (matchCount === 12) {
+                setTimeout(() => {
+                    const resultWrap = document.getElementById('result-check-wrap');
+                    if (resultWrap) {
+                        resultWrap.style.display = 'block';
+                        resultWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    playSound('tada');
+                }, 500);
+            }
+        }
+
+        function unflipCards() {
+            lockBoard = true;
+            // 틀린 두 카드를 1.5초 동안 보여준 뒤 되돌립니다.
+            setTimeout(() => {
+                if (firstCard && secondCard) {
+                    firstCard.classList.remove('flipped');
+                    secondCard.classList.remove('flipped');
+                }
+                [firstCard, secondCard, lockBoard] = [null, null, false];
+            }, 1500);
+        }
+
+
+        // 모둠 점수판
+        const teamScores = [0, 0, 0, 0, 0, 0];
+
+        function renderTeamScores() {
+            const grid = document.getElementById('team-score-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            teamScores.forEach((score, index) => {
+                const teamNumber = index + 1;
+                const card = document.createElement('div');
+                card.className = 'team-score-card';
+                card.innerHTML = `
+                    <div>${teamNumber}조</div>
+                    <div class="team-score-value" id="team-score-${teamNumber}">${score}</div>
+                    <div class="score-mini-buttons">
+                        <button class="score-btn score-plus" type="button" onclick="addTeamScore(${teamNumber}, 1)">+1</button>
+                        <button class="score-btn score-minus" type="button" onclick="addTeamScore(${teamNumber}, -1)">-1</button>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function addTeamScore(teamNumber, amount) {
+            const index = teamNumber - 1;
+            if (index < 0 || index >= teamScores.length) return;
+            teamScores[index] = Math.max(0, teamScores[index] + amount);
+            renderTeamScores();
+            playSound(amount > 0 ? 'match' : 'tick');
+        }
+
+        function resetTeamScores() {
+            for (let i = 0; i < teamScores.length; i++) teamScores[i] = 0;
+            renderTeamScores();
+            playSound('tick');
+        }
+
+        function pickPartnerTeam(manual = false) {
+            const pickedTeam = Math.floor(Math.random() * 6) + 1;
+            const target = document.getElementById('partner-team-display');
+            if (target) target.innerText = `🤝 함께 받을 조: ${pickedTeam}조`;
+            if (manual) playSound('tada');
+            return pickedTeam;
+        }
+
+
+        function getWinningTeams() {
+            const maxScore = Math.max(...teamScores);
+            const winners = [];
+            teamScores.forEach((score, index) => {
+                if (score === maxScore) winners.push(index + 1);
+            });
+            return { maxScore, winners };
+        }
+
+        function updateWinnerBanner() {
+            const banner = document.getElementById('winner-banner');
+            if (!banner) return;
+            const { maxScore, winners } = getWinningTeams();
+            if (maxScore <= 0) {
+                banner.innerText = '🏆 우승 조: 아직 점수가 없습니다';
+            } else if (winners.length === 1) {
+                banner.innerText = `🏆 우승 조: ${winners[0]}조 (${maxScore}점)`;
+            } else {
+                banner.innerText = `🏆 공동 우승: ${winners.join(', ')}조 (${maxScore}점)`;
+            }
+        }
+
+        function showFinalResult() {
+            const gameSection = document.getElementById('game-section');
+            const treasureRoom = document.getElementById('treasure-room');
+            const resultWrap = document.getElementById('result-check-wrap');
+
+            if (resultWrap) resultWrap.style.display = 'none';
+            if (gameSection) gameSection.style.display = 'none';
+            if (treasureRoom) treasureRoom.style.display = 'flex';
+
+            document.getElementById('door-left').classList.add('open');
+            document.getElementById('door-right').classList.add('open');
+
+            updateWinnerBanner();
+            resetLadderGame();
+
+            playVictorySong();
+            shootConfetti();
+            startRoulette();
+        }
+
+
+        const ladderXs = [10, 30, 50, 70, 90];
+        const ladderBridges = [
+            {a:0, b:1, y:14}, {a:2, b:3, y:20}, {a:1, b:2, y:31},
+            {a:3, b:4, y:39}, {a:0, b:1, y:52}, {a:2, b:3, y:61},
+            {a:1, b:2, y:72}, {a:3, b:4, y:82}
+        ];
+
+        function openLadderModal(manual = false) {
+            resetLadderGame();
+            const overlay = document.getElementById('ladder-modal-overlay');
+            const svg = document.getElementById('big-ladder-svg');
+            const runner = document.getElementById('ladder-runner');
+            const cover = document.getElementById('big-ladder-cover');
+
+            if (overlay) overlay.style.display = 'flex';
+            if (svg) svg.innerHTML = '';
+            if (runner) runner.style.display = 'none';
+            if (cover) cover.style.display = 'flex';
+
+            if (manual) playSound('tick');
+        }
+
+        function closeLadderModal() {
+            const overlay = document.getElementById('ladder-modal-overlay');
+            if (overlay) overlay.style.display = 'none';
+        }
+
+        function drawBigLadder() {
+            const svg = document.getElementById('big-ladder-svg');
+            const bottom = document.getElementById('big-ladder-bottom');
+            const finalText = document.getElementById('big-ladder-final');
+            const runner = document.getElementById('ladder-runner');
+            const buttons = document.querySelectorAll('#big-ladder-top-buttons .ladder-choice-btn');
+
+            if (!svg || !bottom) return;
+
+            svg.innerHTML = '';
+            buttons.forEach(btn => btn.classList.remove('picked'));
+            if (finalText) finalText.innerText = '';
+            if (runner) runner.style.display = 'none';
+
+            ladderXs.forEach(x => {
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', x);
+                line.setAttribute('y1', 4);
+                line.setAttribute('x2', x);
+                line.setAttribute('y2', 96);
+                line.setAttribute('class', 'big-ladder-line');
+                svg.appendChild(line);
+            });
+
+            ladderBridges.forEach(({a,b,y}) => {
+                const bridge = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                bridge.setAttribute('x1', ladderXs[a]);
+                bridge.setAttribute('y1', y);
+                bridge.setAttribute('x2', ladderXs[b]);
+                bridge.setAttribute('y2', y);
+                bridge.setAttribute('class', 'big-ladder-line');
+                svg.appendChild(bridge);
+            });
+
+            bottom.innerHTML = ladderResults.map(result => 
+                `<div class="ladder-result-cell big">${result}</div>`
+            ).join('');
+        }
+
+        function calculateLadderPath(startIndex) {
+            let col = startIndex;
+            let y = 4;
+            const points = [{x: ladderXs[col], y}];
+
+            const sorted = [...ladderBridges].sort((p, q) => p.y - q.y);
+
+            sorted.forEach(bridge => {
+                const usesBridge = bridge.a === col || bridge.b === col;
+                if (!usesBridge) return;
+
+                points.push({x: ladderXs[col], y: bridge.y});
+                col = bridge.a === col ? bridge.b : bridge.a;
+                points.push({x: ladderXs[col], y: bridge.y});
+                y = bridge.y;
+            });
+
+            points.push({x: ladderXs[col], y: 96});
+            return { points, endIndex: col };
+        }
+
+        function makeSvgPath(points) {
+            return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+        }
+
+        function animateRunner(points, duration = 3200) {
+            const runner = document.getElementById('ladder-runner');
+            const area = document.getElementById('big-ladder-area');
+            if (!runner || !area) return;
+
+            runner.style.display = 'flex';
+            const startTime = performance.now();
+            const segments = [];
+
+            for (let i = 0; i < points.length - 1; i++) {
+                const a = points[i], b = points[i + 1];
+                const len = Math.hypot(b.x - a.x, b.y - a.y);
+                segments.push({a, b, len});
+            }
+
+            const totalLen = segments.reduce((sum, s) => sum + s.len, 0);
+
+            function step(now) {
+                const t = Math.min(1, (now - startTime) / duration);
+                let distance = t * totalLen;
+
+                let current = segments[segments.length - 1];
+                for (const seg of segments) {
+                    if (distance <= seg.len) {
+                        current = seg;
+                        break;
+                    }
+                    distance -= seg.len;
+                }
+
+                const ratio = current.len === 0 ? 0 : distance / current.len;
+                const x = current.a.x + (current.b.x - current.a.x) * ratio;
+                const y = current.a.y + (current.b.y - current.a.y) * ratio;
+
+                runner.style.left = `${x}%`;
+                runner.style.top = `${y}%`;
+
+                if (t < 1) requestAnimationFrame(step);
+            }
+
+            requestAnimationFrame(step);
+        }
+
+        function runBigLadder(choice) {
+            const svg = document.getElementById('big-ladder-svg');
+            const finalText = document.getElementById('big-ladder-final');
+            const partnerDisplay = document.getElementById('partner-team-display');
+            const buttons = document.querySelectorAll('#big-ladder-top-buttons .ladder-choice-btn');
+            const cover = document.getElementById('big-ladder-cover');
+            if (!svg) return;
+
+            if (cover) cover.style.display = 'none';
+            drawBigLadder();
+            buttons.forEach((btn, idx) => {
+                if (idx + 1 === choice) btn.classList.add('picked');
+            });
+
+            const { points, endIndex } = calculateLadderPath(choice - 1);
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', makeSvgPath(points));
+            path.setAttribute('class', 'big-ladder-path-highlight');
+            svg.appendChild(path);
+
+            const length = path.getTotalLength();
+            path.style.transition = 'none';
+            path.style.strokeDasharray = length;
+            path.style.strokeDashoffset = length;
+            path.getBoundingClientRect();
+
+            setTimeout(() => {
+                path.style.transition = 'stroke-dashoffset 3.2s ease-in-out';
+                path.style.strokeDashoffset = 0;
+                animateRunner(points, 3200);
+            }, 80);
+
+            setTimeout(() => {
+                const result = ladderResults[endIndex];
+
+                if (result === '당첨') {
+                    const partnerTeam = pickPartnerTeam(false);
+                    if (finalText) finalText.innerText = `🎉 ${choice}번 → 당첨!`;
+                    
+                    shootConfetti();
+                    playSound('tada');
+                } else {
+                    if (finalText) finalText.innerText = `😅 ${choice}번 → 꽝!`;
+                    playSound('wrong');
+                }
+            }, 3400);
+        }
+
+        let ladderResults = [];
+        let ladderAnswerIndex = 0;
+        let ladderChosen = false;
+        let openedChoices = [];
+
+        function resetLadderGame() {
+            ladderChosen = false;
+            openedChoices = [];
+            const box = document.getElementById('ladder-box');
+            const cover = document.getElementById('ladder-cover');
+            const area = document.getElementById('ladder-area');
+            const bottom = document.getElementById('ladder-bottom');
+            const finalText = document.getElementById('ladder-final');
+            const token = document.getElementById('ladder-token');
+            const buttons = document.querySelectorAll('.ladder-choice-btn');
+
+            if (box) box.style.display = 'none';
+            if (cover) cover.style.display = 'flex';
+            if (area) {
+                area.style.display = 'none';
+                area.innerHTML = '<div class="ladder-token" id="ladder-token">★</div>';
+            }
+            if (finalText) finalText.innerText = '';
+            if (token) token.style.display = 'none';
+            buttons.forEach(btn => btn.classList.remove('picked'));
+
+            ladderResults = ['꽝', '꽝', '꽝', '꽝', '당첨'];
+            ladderResults.sort(() => Math.random() - 0.5);
+            ladderAnswerIndex = ladderResults.indexOf('당첨');
+
+            if (bottom) {
+                bottom.innerHTML = ladderResults.map(result => 
+                    `<div class="ladder-result-cell">${result}</div>`
+                ).join('');
+            }
+            const bigBottom = document.getElementById('big-ladder-bottom');
+            const bigSvg = document.getElementById('big-ladder-svg');
+            const bigCover = document.getElementById('big-ladder-cover');
+            const bigRunner = document.getElementById('ladder-runner');
+            const bigFinal = document.getElementById('big-ladder-final');
+            const bigButtons = document.querySelectorAll('#big-ladder-top-buttons .ladder-choice-btn');
+
+            if (bigBottom) {
+                bigBottom.innerHTML = ladderResults.map(result => 
+                    `<div class="ladder-result-cell big">${result}</div>`
+                ).join('');
+            }
+            if (bigSvg) bigSvg.innerHTML = '';
+            if (bigCover) bigCover.style.display = 'flex';
+            if (bigRunner) bigRunner.style.display = 'none';
+            if (bigFinal) bigFinal.innerText = '';
+            bigButtons.forEach(btn => btn.classList.remove('picked'));
+        }
+
+        function showLadderGame(manual = false) {
+            openLadderModal(manual);
+        }
+
+        function drawLadderLines() {
+            const area = document.getElementById('ladder-area');
+            if (!area) return;
+            area.innerHTML = '<div class="ladder-token" id="ladder-token">★</div>';
+
+            const xs = [10, 30, 50, 70, 90];
+            xs.forEach(x => {
+                const line = document.createElement('div');
+                line.className = 'ladder-line';
+                line.style.left = `${x}%`;
+                area.appendChild(line);
+            });
+
+            const bridges = [
+                [0, 1, 22], [2, 3, 28], [1, 2, 48], [3, 4, 56], [0, 1, 75], [2, 3, 82]
+            ];
+            bridges.forEach(([a, b, y]) => {
+                const bridge = document.createElement('div');
+                bridge.className = 'ladder-bridge';
+                bridge.style.left = `${xs[a]}%`;
+                bridge.style.top = `${y}%`;
+                bridge.style.width = `${xs[b] - xs[a]}%`;
+                area.appendChild(bridge);
+            });
+        }
+
+        function revealLadder(choice) {
+            const buttons = document.querySelectorAll('.ladder-choice-btn');
+            const cover = document.getElementById('ladder-cover');
+            const area = document.getElementById('ladder-area');
+            const finalText = document.getElementById('ladder-final');
+            const partnerDisplay = document.getElementById('partner-team-display');
+
+            if (openedChoices.includes(choice)) return;
+            openedChoices.push(choice);
+
+            buttons.forEach((btn, idx) => {
+                if (idx + 1 === choice) btn.classList.add('picked');
+            });
+
+            if (cover) cover.style.display = 'none';
+            if (area) area.style.display = 'block';
+            drawLadderLines();
+
+            const token = document.getElementById('ladder-token');
+            const xs = [10, 30, 50, 70, 90];
+
+            if (token) {
+                token.style.left = `${xs[choice - 1]}%`;
+                token.style.display = 'flex';
+            }
+
+            setTimeout(() => {
+                const result = ladderResults[choice - 1];
+
+                if (result === '당첨') {
+                    const partnerTeam = pickPartnerTeam(false);
+
+                    if (finalText) {
+                        finalText.innerText = `🎉 ${choice}번 당첨! ${partnerTeam}조도 함께 받습니다!`;
+                    }
+
+                    if (partnerDisplay) {
+                        partnerDisplay.innerText = `🤝 함께 받을 조: ${partnerTeam}조`;
+                    }
+
+                    shootConfetti();
+                    playSound('tada');
+
+                } else {
+
+                    if (finalText) {
+                        finalText.innerText = `😅 ${choice}번은 꽝!`;
+                    }
+
+                    playSound('wrong');
+                }
+
+            }, 400);
+        }
+
+        // 사탕 배수 원판 룰렛
+        const rewardRoulette = [
+            { label: '🍬 사탕 1배', index: 0 },
+            { label: '🍬 사탕 1배', index: 1 },
+            { label: '🍬 사탕 1배', index: 2 },
+            { label: '🍬 사탕 1배', index: 3 },
+            { label: '🍭 사탕 2배', index: 4 },
+            { label: '🤝 다른 조도 함께 받기', index: 5 }
+        ];
+        let rouletteRotation = 0;
+
+        function startRoulette() {
+            const display = document.getElementById('roulette-display');
+            const msg = document.getElementById('roulette-msg');
+            const wheel = document.getElementById('roulette-wheel');
+            if (!wheel) return;
+
+            display.classList.remove('blink');
+            display.innerText = 'SPIN!';
+            msg.innerText = '금고 속 사탕 배수 룰렛이 돌아갑니다...!';
+            const partnerDisplay = document.getElementById('partner-team-display');
+            if (partnerDisplay) partnerDisplay.innerText = '';
+
+            const selected = rewardRoulette[Math.floor(Math.random() * rewardRoulette.length)];
+            const segmentSize = 360 / 6;
+            const segmentCenter = selected.index * segmentSize + segmentSize / 2;
+            const extraTurns = 10 + Math.floor(Math.random() * 4);
+            const targetRotation = rouletteRotation + (extraTurns * 360) + (360 - segmentCenter);
+            rouletteRotation = targetRotation;
+
+            wheel.style.transition = 'transform 8s cubic-bezier(0.08, 0.72, 0.12, 1)';
+            wheel.style.transform = `rotate(${targetRotation}deg)`;
+
+            let ticks = 0;
+            const tickTimer = setInterval(() => {
+                playSound('tick');
+                ticks++;
+                if (ticks > 68) clearInterval(tickTimer);
+            }, 105);
+
+            setTimeout(() => {
+                clearInterval(tickTimer);
+                playSound('tada');
+                display.innerText = selected.label;
+                display.classList.add('blink');
+                if (selected.index === 4) {
+                    msg.innerText = '✨ 2배 보상 당첨! 요원들에게 사탕을 2배 지급하세요! ✨';
+                    shootConfetti();
+                } else if (selected.index === 5) {
+                    display.innerText = selected.label;
+                    msg.innerText = '🤝 협력 보너스 발동! 사다리타기로 함께 받을 조를 결정하세요!';
+                    showLadderGame(false);
+                    shootConfetti();
+                } else {
+                    msg.innerText = '✨ 보상 지급 결과: 사탕 1배! ✨';
+                }
+            }, 8300);
+        }
+
+
+        function restartGameFromTreasure() {
+            closeVaultDoors(() => {
+                document.getElementById('treasure-room').style.display = 'none';
+                document.getElementById('edit-section').style.display = 'none';
+                document.getElementById('game-section').style.display = 'block';
+                initGameCards();
+                openVaultDoors(()=>{});
+            });
+        }
+
+        function resetToBeginning() {
+            closeVaultDoors(() => {
+                document.getElementById('treasure-room').style.display = 'none';
+                document.getElementById('game-section').style.display = 'none';
+                showFrontControls();
+            });
+        }
+
+        // 수정 로직
+        function openEditMode() {
+            closeVaultDoors(() => {
+                document.getElementById('game-section').style.display = 'none';
+                document.getElementById('edit-section').style.display = 'block';
+                populateEditList();
+                openVaultDoors(()=>{});
+            });
+        }
+
+        function closeEditMode() {
+            closeVaultDoors(() => {
+                document.getElementById('edit-section').style.display = 'none'; 
+                document.getElementById('game-section').style.display = 'block';
+
+                const board = document.getElementById('game-board');
+                if (board && board.children.length === 0) {
+                    initGameCards();
+                } else {
+                    renderTeamScores();
+                }
+
+                openVaultDoors(()=>{});
+            });
+        }
+
+        function saveAndStart() {
+            for (let i = 0; i < 12; i++) {
+                let qVal = document.getElementById(`edit-q-${i}`).value;
+                let aVal = document.getElementById(`edit-a-${i}`).value;
+                // 조건 2개를 /로 입력하면 카드에서 두 줄로 표시합니다.
+                // 예: 기울기: 1 / y절편: 1
+                if (qVal.includes('/')) {
+                    qVal = qVal.replace(/\s*\/\s*/g, '\n');
+                }
+                currentPairs[i] = { q: qVal, a: aVal };
+            }
+
+            closeVaultDoors(() => {
+                hideFrontControls();
+                document.getElementById('edit-section').style.display = 'none';
+                document.getElementById('treasure-room').style.display = 'none';
+                document.getElementById('game-section').style.display = 'block';
+                initGameCards();
+                openVaultDoors(()=>{});
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderTeamScores();
+        });
+        renderTeamScores();
+    </script>
+
+    <div class="ladder-modal-overlay" id="ladder-modal-overlay">
+        <div class="ladder-modal">
+            <button class="ladder-close-btn" type="button" onclick="closeLadderModal()">닫기</button>
+            <div class="ladder-modal-title">🪜 함께 받을 조 사다리타기</div>
+            <div style="color:#fef3c7; font-weight:900; margin-bottom:8px;">1~5 중 하나를 누르면 빨간 길을 따라 결과까지 이동합니다.</div>
+            <div class="ladder-top-buttons" id="big-ladder-top-buttons">
+                <button class="ladder-choice-btn" type="button" onclick="runBigLadder(1)">1</button>
+                <button class="ladder-choice-btn" type="button" onclick="runBigLadder(2)">2</button>
+                <button class="ladder-choice-btn" type="button" onclick="runBigLadder(3)">3</button>
+                <button class="ladder-choice-btn" type="button" onclick="runBigLadder(4)">4</button>
+                <button class="ladder-choice-btn" type="button" onclick="runBigLadder(5)">5</button>
+            </div>
+            <div class="big-ladder-area" id="big-ladder-area">
+                <svg class="big-ladder-svg" id="big-ladder-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+                <div class="ladder-runner" id="ladder-runner">★</div>
+                <div class="big-ladder-cover" id="big-ladder-cover">🔒 사다리 숨김</div>
+            </div>
+            <div class="ladder-bottom-big" id="big-ladder-bottom"></div>
+            <div class="ladder-final-big" id="big-ladder-final"></div>
+        </div>
+    </div>
+
+</body>
+</html>
